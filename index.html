@@ -36,6 +36,12 @@ h1 { font-family: "Archivo Black", "Poppins", sans-serif; font-weight: 400; font
 .hint p { margin: 0; color: var(--muted); line-height: 1.45; flex: 1 1 300px; }
 .hint p b { color: var(--text); }
 .who { margin-top: 22px; }
+.tw { display: inline-flex; align-items: center; gap: 10px; font: inherit; font-weight: 700; font-size: 17px; color: #fff; cursor: pointer; border: 0; border-radius: 14px; padding: 12px 20px; background: #9146ff; box-shadow: 0 4px 0 #5c16c5; white-space: nowrap; }
+.tw:hover { background: #a970ff; }
+.tw:active { transform: translateY(2px); box-shadow: 0 2px 0 #5c16c5; }
+.tw svg { width: 20px; height: 20px; fill: currentColor; }
+.hint .or { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.loginerr { color: #ff9f9f; }
 .who-link { color: var(--muted); font-size: 13px; background: none; border: 0; padding: 0; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .who-link:hover { color: var(--text); }
 button.btn {
@@ -66,6 +72,7 @@ h2 { font-size: 14px; letter-spacing: 1.2px; text-transform: uppercase; color: v
 .item .lv.free { background: var(--green); }
 .item .ic { width: 52px; height: 44px; display: grid; place-items: center; flex: none; }
 .item .ic img { max-width: 52px; max-height: 44px; }
+.item .ic img.animal { max-height: 48px; }
 .item .t { min-width: 0; }
 .item .t b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .t span { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -106,8 +113,9 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 	<div class="card notfound" id="ended" style="margin-top:22px;border-color:rgba(255,214,10,.5)"></div>
 	<div class="card hint" id="hint">
-		<span class="cmd">!pass</span>
-		<p><b>Írd be a stream chatjébe: !pass</b><br>A bot küld egy linket, ami egyből a te haladásodat nyitja meg. Utána ezen az eszközön a sima link is rád emlékszik.</p>
+		<button class="tw" id="twlogin" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.3 3 3 6.4v13.4h4.6V22h2.6l2.4-2.3h3.7l5-4.9V3H4.3zm15.4 11-2.9 2.8h-4.6l-2.4 2.3v-2.3H6V4.7h13.7V14zM16.9 8h-1.7v4.9h1.7V8zm-4.6 0h-1.7v4.9h1.7V8z"/></svg>Belépés Twitch-csel</button>
+		<span class="cmd" id="hintcmd">!pass</span>
+		<p id="hinttext"><b>Írd be a stream chatjébe: !pass</b><br>A bot küld egy linket, ami egyből a te haladásodat nyitja meg. Utána ezen az eszközön a sima link is rád emlékszik.</p>
 	</div>
 
 	<div class="card me who" id="me">
@@ -139,6 +147,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 <script>
 const REPO = "Bukkitserver99/rollroyale-pass";          // a játék tölti ki feltöltéskor: "felhasznalo/tarolo"
 const DATA_BRANCH = "pass-data"; // az adatok külön ágon vannak, így az oldal nem épül újra minden menet után
+const CLIENT_ID = "9vaf957ay5916jh4na2xj7kokm8dxg";   // a streamer Twitch-alkalmazása (nyilvános azonosító): ezzel lehet Twitch-csel belépni
 let D = null, ME = null;
 
 async function loadData() {
@@ -170,6 +179,7 @@ const TRAILS = {
 };
 function icon(item) {
 	const [kind, id] = item.split(":");
+	if (kind === "animal") return '<img class="animal" src="img/animal_' + esc(id) + '.png" alt="">';
 	if (kind === "hat") return '<img src="img/hat_' + esc(id) + '.png" alt="" onerror="this.replaceWith(Object.assign(document.createElement(\'div\'),{className:\'trail\',textContent:\'★\',style:\'background:#9b5de5\'}))">';
 	const t = TRAILS[id] || ["★", "radial-gradient(circle, #d9c2ff, #9b5de5)"];
 	return '<div class="trail" style="background:' + t[1] + '">' + t[0] + "</div>";
@@ -181,30 +191,28 @@ function avatar(p) {
 	return '<img src="' + esc(p.a) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode(\'' + letter + '\'))">';
 }
 const nameOf = item => D.names[item] || item.split(":")[1];
-const cmdOf = item => (item.startsWith("hat:") ? "!kalap " : "!nyom ") + item.split(":")[1];
+const cmdOf = item => (D.cmds && D.cmds[item]) || ((item.startsWith("hat:") ? "!kalap " : "!nyom ") + item.split(":")[1]);
 
+// [címke, jutalom]: előbb az alapból nyitottak, utána a sor (minden szintlépés a következő még meg nem szerzettet adja)
 function allItems() {
-	const list = D.free.map(i => [1, i]);
-	for (const t of [...D.track].sort((a, b) => a[0] - b[0])) list.push([t[0], t[1]]);
+	const list = D.free.map(i => ["Alap", i]);
+	const track = D.track.map(t => Array.isArray(t) ? t[1] : t);
+	track.forEach((it, i) => list.push([(i + 1) + ".", it]));
 	return list;
 }
+const owns = (p, label, item) => label === "Alap" || p.u.includes(item);
 
 function renderTrack() {
 	const items = allItems();
-	let next = null;
-	if (ME) {
-		const lv = levelFor(ME.xp), have = new Set(ME.u);
-		next = items.find(([l, i]) => l > lv && !have.has(i));
-	}
+	const next = ME ? items.find(([l, i]) => !owns(ME, l, i)) : null;
 	document.getElementById("track").innerHTML = items.map(([l, i]) => {
 		let cls = "", st = "";
 		if (ME) {
-			const owned = l <= 1 || ME.u.includes(i) || l <= levelFor(ME.xp);
-			if (owned) { cls = "have"; st = '<span title="megvan">✓</span>'; }
+			if (owns(ME, l, i)) { cls = "have"; st = '<span title="megvan">✓</span>'; }
 			else if (next && next[1] === i) { cls = "next"; st = "következő"; }
 			else { cls = "locked"; st = "🔒"; }
 		}
-		return '<div class="item ' + cls + '"><span class="lv ' + (l <= 1 ? "free" : "") + '">' + (l <= 1 ? "Ingyen" : l + ".") + '</span>'
+		return '<div class="item ' + cls + '"><span class="lv ' + (l === "Alap" ? "free" : "") + '">' + l + '</span>'
 			+ '<div class="ic">' + icon(i) + '</div><div class="t"><b>' + esc(nameOf(i)) + "</b><span>" + esc(cmdOf(i)) + "</span></div>"
 			+ '<span class="st">' + st + "</span></div>";
 	}).join("");
@@ -219,15 +227,14 @@ function renderMe() {
 	const b = document.getElementById("meBadge");
 	b.innerHTML = avatar(ME); b.style.background = color(ME.n);
 	document.getElementById("meName").textContent = ME.n;
-	const total = allItems().length, have = allItems().filter(([l, i]) => l <= 1 || ME.u.includes(i) || l <= lv).length;
+	const total = allItems().length, have = allItems().filter(([l, i]) => owns(ME, l, i)).length;
 	const rank = D.players.slice().sort((a, b) => b.xp - a.xp).findIndex(p => p === ME) + 1;
-	document.getElementById("meSub").textContent = ME.xp + " XP a szezonban · " + (rank > 0 && ME.xp > 0 ? rank + ". hely · " : "") + have + "/" + total + " kiegészítő";
+	document.getElementById("meSub").textContent = ME.xp + " XP ebben a passban · " + (rank > 0 && ME.xp > 0 ? rank + ". hely · " : "") + have + "/" + total + " jutalom";
 	document.getElementById("meLvl").textContent = lv;
 	document.getElementById("meFill").style.width = Math.min(100, 100 * into / D.level_xp) + "%";
 	document.getElementById("meXp").textContent = into + " / " + D.level_xp + " XP a következő szintig";
-	const owned = new Set(ME.u);
-	const nx = allItems().find(([l, i]) => l > lv && !owned.has(i));
-	document.getElementById("meNext").textContent = nx ? "Következő jutalom: " + nameOf(nx[1]) + " (" + nx[0] + ". szint)" : "Minden jutalom megvan!";
+	const nx = allItems().find(([l, i]) => !owns(ME, l, i));
+	document.getElementById("meNext").textContent = nx ? "Következő szintlépéssel: " + nameOf(nx[1]) : "Minden jutalom megvan!";
 }
 
 function renderTop() {
@@ -236,16 +243,18 @@ function renderTop() {
 		'<tr' + (p === ME ? ' class="sel"' : "") + '><td class="r" style="width:34px;text-align:left">' + (i + 1) + ".</td>"
 		+ '<td><span class="mini" style="background:' + color(p.n) + '">' + avatar(p) + "</span>" + esc(p.n) + "</td>"
 		+ '<td class="r"><span class="chip y">' + levelFor(p.xp) + '.</span></td><td class="r">' + p.xp + " XP</td></tr>").join("")
-		: '<tr><td class="r" style="text-align:left">Ebben a szezonban még senki nem gyűjtött XP-t.</td></tr>';
+		: '<tr><td class="r" style="text-align:left">Ebben a passban még senki nem gyűjtött XP-t.</td></tr>';
 }
 
 function renderXp() {
 	const x = D.xp;
 	document.getElementById("xp").innerHTML = [
-		["Saját dobás (!roll)", "+" + x.roll], ["Megnyert párbaj", "+" + x.duel], ["Végigjátszott menet", "+" + x.round],
-		["Győzelem", "+" + x.win], ["A nap első játéka", "+" + D.first_bonus]].map(r => "<tr><td>" + r[0] + "</td><td>" + r[1] + " XP</td></tr>").join("");
+		["Saját dobás", "+" + x.roll], ["Megnyert párbaj", "+" + x.duel], ["Végigjátszott menet", "+" + x.round],
+		["1. hely", "+" + x.win], ["2. hely", x.second ? "+" + x.second : ""], ["3. hely", x.third ? "+" + x.third : ""],
+		["A nap első játéka", "+" + D.first_bonus]].filter(r => r[1]).map(r => "<tr><td>" + r[0] + "</td><td>" + r[1] + " XP</td></tr>").join("");
 	document.getElementById("xpnote").textContent = (D.daily_cap > 0 ? "Naponta legfeljebb " + D.daily_cap + " XP gyűjthető. " : "")
-		+ "Minden szint " + D.level_xp + " XP. Az automatikus dobás nem ér XP-t. A pass minden hónap elején újraindul, a megszerzett kiegészítők megmaradnak.";
+		+ "Minden szint " + D.level_xp + " XP, és minden szintlépés a sor következő, még meg nem szerzett jutalmát adja. Az automatikus dobás nem ér XP-t. "
+		+ "A pass " + (D.season_months > 1 ? D.season_months + " havonta" : "minden hónapban") + " újraindul, a megszerzett jutalmak megmaradnak, és a sor ott folytatódik.";
 }
 
 // Ki néz? A !pass linkje (?nev=...) megmondja, és az eszköz megjegyzi; névbeírás nincs.
@@ -253,12 +262,51 @@ const KEY = "rollroyale_nev";
 function remember(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} }
 function remembered() { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } }
 
+// Belépés Twitch-csel (szerver nélkül): a Twitch egy rövid életű kulccsal visszairányít ide, abból megtudjuk
+// a néző nevét, a kulcsot pedig azonnal visszavonjuk. Ehhez a streamer Twitch-alkalmazásában ennek az oldalnak
+// a címe szerepel átirányítási címként (OAuth Redirect URL).
+const CAN_LOGIN = CLIENT_ID && !CLIENT_ID.startsWith("__");
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, "");
+let loginError = "";
+function loginUrl() {
+	const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
+	try { sessionStorage.setItem("rr_state", st); } catch (e) {}
+	return "https://id.twitch.tv/oauth2/authorize?response_type=token&scope=&force_verify=false&client_id=" + encodeURIComponent(CLIENT_ID)
+		+ "&redirect_uri=" + encodeURIComponent(REDIRECT) + "&state=" + st;
+}
+async function finishLogin() {
+	if (!/(access_token|error)=/.test(location.hash)) return "";
+	const h = new URLSearchParams(location.hash.slice(1));
+	history.replaceState(null, "", location.pathname + location.search);
+	let st = "";
+	try { st = sessionStorage.getItem("rr_state") || ""; sessionStorage.removeItem("rr_state"); } catch (e) {}
+	if (h.get("error")) { loginError = "A belépés megszakadt."; return ""; }
+	const tok = h.get("access_token");
+	if (!tok || !st || h.get("state") !== st) { loginError = "A belépés nem sikerült, próbáld újra."; return ""; }
+	try {
+		const r = await fetch("https://api.twitch.tv/helix/users", { headers: { Authorization: "Bearer " + tok, "Client-Id": CLIENT_ID } });
+		const j = await r.json();
+		fetch("https://id.twitch.tv/oauth2/revoke", { method: "POST", body: new URLSearchParams({ client_id: CLIENT_ID, token: tok }) }).catch(() => {});
+		return (j.data && j.data[0] && j.data[0].login) || "";
+	} catch (e) { loginError = "A Twitch most nem válaszolt, próbáld újra."; return ""; }
+}
+function renderHint() {
+	const btn = document.getElementById("twlogin");
+	btn.hidden = !CAN_LOGIN;
+	document.getElementById("hintcmd").hidden = CAN_LOGIN;
+	const err = loginError ? '<br><span class="loginerr">' + esc(loginError) + "</span>" : "";
+	document.getElementById("hinttext").innerHTML = CAN_LOGIN
+		? "<b>Lépj be a Twitch-fiókoddal</b>, és egyből a saját haladásodat látod. Ezen az eszközön utána megjegyezzük.<br><span class=\"or\">Vagy írd be a stream chatjébe: !pass – a bot küld egy saját linket.</span>" + err
+		: "<b>Írd be a stream chatjébe: !pass</b><br>A bot küld egy linket, ami egyből a te haladásodat nyitja meg. Utána ezen az eszközön a sima link is rád emlékszik." + err;
+}
+document.getElementById("twlogin").onclick = () => { location.href = loginUrl(); };
+
 function select(q) {
 	const p = plain(q).replace(/^@/, "").trim();
 	ME = p ? D.players.find(x => plain(x.l) === p || plain(x.n) === p) || null : null;
 	const nf = document.getElementById("nf");
 	if (!ME && p) {
-		nf.innerHTML = "<b>" + esc(q) + "</b>, még nem gyűjtöttél XP-t ebben a szezonban. Írd be a streamen a chatbe: <b>!join</b>, és dobj magad a <b>!roll</b>-lal!";
+		nf.innerHTML = "<b>" + esc(q) + "</b>, még nem gyűjtöttél XP-t ebben a passban. Írd be a streamen a chatbe: <b>!join</b>, és dobj magad a <b>!roll</b>-lal!";
 		nf.classList.add("show");
 	} else nf.classList.remove("show");
 	document.getElementById("hint").classList.toggle("show", !p);
@@ -276,21 +324,24 @@ document.getElementById("notme").onclick = () => {
 	try { D = await loadData(); }
 	catch (e) { document.getElementById("foot").innerHTML = '<span class="err">Az adatok most nem érhetők el. Próbáld újra pár perc múlva.</span>'; return; }
 	const end = new Date(D.season_end * 1000);
-	document.getElementById("season").textContent = "Szezon: " + D.season_name;
+	document.getElementById("season").textContent = "Pass: " + D.season_name;
 	if (Date.now() >= end) {
 		// a szezon véget ért, de a játék még nem töltött fel újat (nem volt azóta stream)
 		document.getElementById("left").textContent = "véget ért";
 		const n = document.getElementById("ended");
-		n.innerHTML = "<b>A " + esc(D.season_name) + " szezon véget ért.</b> Ez a végeredmény. Az új szezon a következő streamen indul, a megszerzett kiegészítőid megmaradnak.";
+		n.innerHTML = "<b>A(z) " + esc(D.season_name) + " pass véget ért.</b> Ez a végeredmény. Az új pass a következő streamen indul; a megszerzett jutalmaid megmaradnak, és a sor ott folytatódik.";
 		n.classList.add("show");
 	} else {
 		document.getElementById("left").textContent = "még " + Math.max(1, Math.ceil((end - Date.now()) / 86400000)) + " nap";
 	}
 	document.getElementById("foot").textContent = "Frissítve: " + new Date(D.updated * 1000).toLocaleString("hu-HU", { dateStyle: "medium", timeStyle: "short" }) + " · Roll Royale";
 	renderXp();
+	const tw = await finishLogin();
+	if (tw) remember(tw);
 	const q = (new URL(location.href).searchParams.get("nev") || "").trim();
 	if (q) remember(q);
-	select(q || remembered());
+	renderHint();
+	select(q || tw || remembered());
 })();
 </script>
 </body>
